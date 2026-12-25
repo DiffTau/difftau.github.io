@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiffTau: Gradients Through Hard-Contact Events</title>
+<meta name="description" content="DiffTau differentiates the time of every contact event, which makes the gradient through hard contact exact and trains an actor and a critic from one backward pass.">
+<meta name="author" content="Xiaoyong Zhang, Xiyan Liu, Guoyong Mao">
+<link rel="canonical" href="https://difftau.github.io/">
+<meta property="og:url" content="https://difftau.github.io/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DiffTau: Gradients Through Hard-Contact Events">
+<meta property="og:description" content="Exact gradients through touchdown, stick-slip, and lift-off for reinforcement learning.">
+<meta property="og:image" content="https://difftau.github.io/assets/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231F5FA8'/%3E%3Cpath d='M15 23c3-5 7-6 12-6h23M34 17c-3 11-6 19-5 25 .6 5 5 6 9 3' fill='none' stroke='%23fff' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/difftau-sans-regular.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="hero" id="top">
+  <nav class="wrap" aria-label="Sections">
+    <a class="mark" href="#top">DiffTau</a>
+    <a href="#why">Why</a><a href="#events">Events</a><a href="#timing">Timing</a><a href="#method">Method</a><a href="#results">Results</a><a href="#video">Video</a><a href="#cite">Citation</a>
+  </nav>
+  <div class="wrap title">
+    <h1>DiffTau</h1>
+    <p class="sub">Gradients Through Hard-Contact Events via Saltation Matrices for Both Actor and Critic</p>
+    <p class="authors"><span>Xiaoyong Zhang</span> <span>Xiyan Liu</span> <span>Guoyong Mao<sup>*</sup></span></p>
+    <p class="aff"><a href="https://www.zju.edu.cn/english/"><img src="assets/img/zju.png" width="246" height="66" alt="Zhejiang University"></a> <span><sup>*</sup>Corresponding author</span></p>
+    <p class="links"><a class="btn main" id="paper" aria-disabled="true">Paper <small>coming to arXiv</small></a><a class="btn" href="#video">Video</a><a class="btn" href="#cite">BibTeX</a></p>
+  </div>
+  <figure class="run">
+    <video autoplay muted loop playsinline preload="auto" poster="assets/video/hero.jpg" width="1920" height="800" aria-label="Four simulated HalfCheetah robots run side by side. DiffTau is ahead of SAC, PPO, and SHAC."><source src="assets/video/hero.mp4" type="video/mp4"></video>
+    <figcaption class="wrap">HalfCheetah in real time, with one typical policy each for <b class="c-us">DiffTau</b>, <b class="c-sac">SAC</b>, <b class="c-ppo">PPO</b>, and <b class="c-shac">SHAC</b> after one million training samples.</figcaption>
+  </figure>
+</header>
+
+<main>
+<section class="lead">
+  <div class="wrap">
+    <p class="big">DiffTau differentiates the time of every contact event. The gradient through hard contact becomes exact, and one backward pass trains both the actor and the critic.</p>
+    <dl class="nums">
+      <div><dt>&lt;&thinsp;10<sup>&minus;7</sup></dt><dd>median error of the gradient against finite differences on HalfCheetah</dd></div>
+      <div><dt>99%</dt><dd>of the gradients are off by more than 1% when event times are held fixed</dd></div>
+      <div><dt>8114</dt><dd>final return on HalfCheetah, against 7478 for SAC, 6283 for PPO, and 5504 for SHAC</dd></div>
+      <div><dt>4.2&times;</dt><dd>fewer samples to reach PPO’s final return when the critic also learns the gradient</dd></div>
+    </dl>
+    <div class="short">
+      <div>
+        <h2>The idea in under a minute</h2>
+        <p>First-order reinforcement learning trains a policy by backpropagating through a simulator. Hard contact corrupts this gradient. The moment a foot lands, sticks, slips, or lifts off depends on the state, and simulators that advance in fixed time steps hide this dependence.</p>
+        <p>DiffTau locates every contact event to within 10<sup>&minus;14</sup> seconds and differentiates its time.</p>
+      </div>
+      <div class="player"><video controls playsinline preload="none" poster="assets/video/short.jpg" width="1920" height="1080" aria-label="Narrated summary of DiffTau, 54 seconds"><source src="assets/video/short.mp4" type="video/mp4"><track kind="subtitles" srclang="zh" label="中文" src="assets/video/short.zh.vtt"></video><button type="button" class="play" hidden><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 2.2v15.6L17.5 10z" fill="currentColor"/></svg>Play, 0:54</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="why">
+  <div class="wrap">
+    <h2>Smaller time steps do not fix the gradient</h2>
+    <p class="intro">Drop a mass. It comes to rest on the ground from any height, so the derivative of its final height is zero. A simulator that advances in fixed time steps and stops the mass after the first step below the ground gets the motion right as the step shrinks. Its derivative stays one, as if a mass released higher came to rest above the ground.</p>
+    <div class="panel" id="drop">
+      <div class="pair even">
+        <figure><h3>Two drops, one flash every 50&nbsp;ms</h3><svg id="ball" role="img" aria-label="Flash pictures of a mass dropped from 1 meter and from 1.1 meters, with the rest position that each gradient predicts"></svg></figure>
+        <figure><h3>Error against the time step</h3><svg id="conv" role="img" aria-label="The error of the motion shrinks with the time step, the error of its derivative does not"></svg></figure>
+      </div>
+      <div class="slide"><label for="dt">Time step <output id="dtv" for="dt"></output></label><input id="dt" type="range" min="0" max="8" step="1" value="2"></div>
+      <div class="read" aria-live="polite"><p><b>The simulated mass comes to rest</b><strong id="q0"></strong><span id="q0s"></span></p><p><b>Derivative, time stepping</b><strong id="q1"></strong><span>10&nbsp;cm higher at the start, 10&nbsp;cm higher at rest</span></p><p><b>Derivative, DiffTau</b><strong id="q2"></strong><span>at rest on the ground from any height</span></p></div>
+      <p class="note">Both simulations and both derivatives run in your browser. DiffTau solves for the time of landing and differentiates it.</p>
+    </div>
+  </div>
+</section>
+
+<section id="events">
+  <div class="wrap">
+    <h2>Mechanics tells which events matter</h2>
+    <p class="intro">One footstep passes four contact events in 30 milliseconds. If the velocity or the contact force jumps at an event, a shift of its time changes all motion after it, and the gradient has to account for that shift. If nothing jumps, the time does not matter.</p>
+    <div class="cards">
+      <article><video muted loop playsinline preload="none" data-auto poster="assets/video/touchdown.jpg" width="1240" height="584" aria-label="The foot hits the ground and an impulse stops it"><source src="assets/video/touchdown.mp4" type="video/mp4"></video>
+        <h3>Touchdown <em>velocity and force jump</em></h3><p>The ground is rigid, so an impulse stops the foot at once. Its speed along the ground drops from 1.9&nbsp;m/s to zero, and the normal force jumps from zero to 162&nbsp;N.</p></article>
+      <article><video muted loop playsinline preload="none" data-auto poster="assets/video/stick.jpg" width="1240" height="584" aria-label="The foot stops sliding and the contact force changes direction"><source src="assets/video/stick.mp4" type="video/mp4"></video>
+        <h3>Slip-to-stick <em>force jumps</em></h3><p>On a sliding foot, friction follows Coulomb’s law. On a foot at rest, it is a reaction force, only as large as needed. When the foot stops, friction drops at once from 647&nbsp;N to 205&nbsp;N, although the velocity shows no jump.</p></article>
+      <article><video muted loop playsinline preload="none" data-auto poster="assets/video/slip.jpg" width="1240" height="584" aria-label="The contact force reaches the static friction cone and drops to the kinetic one"><source src="assets/video/slip.mp4" type="video/mp4"></video>
+        <h3>Stick-to-slip <em>force jumps</em></h3><p>The load on the foot fades, and with it the friction that the ground can provide. When this limit falls to the 334&nbsp;N that hold the foot, it slips, and friction drops to its kinetic value of 297&nbsp;N.</p></article>
+      <article><video muted loop playsinline preload="none" data-auto poster="assets/video/liftoff.jpg" width="1240" height="584" aria-label="The foot leaves the ground"><source src="assets/video/liftoff.mp4" type="video/mp4"></video>
+        <h3>Lift-off <em class="no">no jump</em></h3><p>The load has already faded to zero, and friction with it. Nothing jumps, so no correction is needed.</p></article>
+    </div>
+    <figure class="chart"><svg id="step" role="img" aria-label="Normal force, friction, and speed along the ground of the front foot over the 30 millisecond stance"></svg>
+      <figcaption>Contact force on the foot and its speed along the ground during the same stance. Static friction is 20% above kinetic friction here and equal to it in training.</figcaption></figure>
+  </div>
+</section>
+
+<section class="soft" id="timing">
+  <div class="wrap">
+    <h2>On the robot, start higher and every event shifts</h2>
+    <p class="intro">Raise the running robot by a few millimeters, and its foot lands later. It also stops sliding and starts to slip at other times. Every event time &tau; depends on the state. A gradient that holds the time of an event fixed misses this, so the predicted foot floats above the ground, keeps sliding, or sticks too long. DiffTau differentiates &tau; and follows the simulation.</p>
+    <div class="panel" id="lift">
+      <div class="slide first"><label for="dz">Raise the robot by <output id="dzv" for="dz"></output></label><input id="dz" type="range" min="0" max="56" value="43" step="1"></div>
+      <p class="key lines"><span class="l0">original</span><span class="l1">raised, simulated</span><span class="l2">predicted, &tau; held fixed</span><span class="l3">predicted by DiffTau</span></p>
+      <div class="three">
+        <figure><h3>Touchdown</h3><svg id="foot0" class="foot" role="img" aria-label="Front foot of the raised robot just after the original landing"></svg><h4>Height of the foot</h4><svg id="trace0" role="img" aria-label="Height of the foot over time, original, raised, and predicted"></svg><dl aria-live="polite"><div><dt>Simulation</dt><dd id="sim0"></dd></div><div><dt>&tau; held fixed</dt><dd id="fix0"></dd></div><div class="us"><dt>DiffTau</dt><dd id="tau0"></dd></div></dl></figure>
+        <figure><h3>Slip-to-stick</h3><svg id="foot1" class="foot" role="img" aria-label="Front foot of the raised robot just after it stops sliding"></svg><h4>Speed of the foot along the ground</h4><svg id="trace1" role="img" aria-label="Speed along the ground over time around the stop"></svg><dl aria-live="polite"><div><dt>Simulation</dt><dd id="sim1"></dd></div><div><dt>&tau; held fixed</dt><dd id="fix1"></dd></div><div class="us"><dt>DiffTau</dt><dd id="tau1"></dd></div></dl></figure>
+        <figure><h3>Stick-to-slip</h3><svg id="foot2" class="foot" role="img" aria-label="Front foot of the raised robot at the moment the original foot starts to slip"></svg><h4>Speed of the foot along the ground</h4><svg id="trace2" role="img" aria-label="Speed along the ground over time around the onset of slip"></svg><dl aria-live="polite"><div><dt>Simulation</dt><dd id="sim2"></dd></div><div><dt>&tau; held fixed</dt><dd id="fix2"></dd></div><div class="us"><dt>DiffTau</dt><dd id="tau2"></dd></div></dl></figure>
+      </div>
+      <p class="note">Each position of the slider is a separate simulation of the trained robot, with static friction 20% above kinetic friction. The predictions extrapolate the original run with its gradient. In each column, only the time of that event is held fixed.</p>
+    </div>
+  </div>
+</section>
+
+<section id="method">
+  <div class="wrap">
+    <h2>One backward pass through every event</h2>
+    <ol class="steps">
+      <li><h3>Locate</h3><p>The forward simulation stops at each event and solves for its time &tau; to within 10<sup>&minus;14</sup> seconds, separately in every environment of a batch.</p></li>
+      <li><h3>Differentiate</h3><p>The implicit function theorem gives the derivative of &tau; with respect to the state. Automatic differentiation then reproduces the saltation matrix &Xi; of every event type.</p></li>
+      <li><h3>Train both actor and critic</h3><p>One backward pass returns both the policy gradient for the actor and the gradient of the return at every state. The critic, which predicts the return, is also fitted to this gradient.</p></li>
+    </ol>
+    <div class="eq" role="img" aria-label="The saltation matrix equals the derivative of the reset minus the jump of the dynamics times the derivative of the event time"><span class="m">&Xi;</span><span class="m op">=</span><span class="t"><span class="m"><i>D<sub>x</sub>R</i></span><small>reset</small></span><span class="m op">&minus;</span><span class="t red"><span class="m">(<i>F</i><sup>+</sup> &minus; <i>D<sub>x</sub>R&thinsp;F</i><sup>&minus;</sup>)</span><small>jump of the dynamics</small></span><span class="t blue"><span class="m"><i>D<sub>x</sub>&tau;</i></span><small><span class="nb">event-time</span> derivative</small></span></div>
+    <figure class="wide"><video muted loop playsinline preload="none" data-auto poster="assets/video/backward.jpg" width="1920" height="900" aria-label="The gradient travels backward through the stance and passes one saltation matrix per event"><source src="assets/video/backward.mp4" type="video/mp4"></video>
+      <figcaption>The gradient travels from the end of the stance to its start and passes one saltation matrix per event. At the three jumps, the matrix differs from the identity.</figcaption></figure>
+    <figure class="wide card"><a href="assets/img/overview.png"><img src="assets/img/overview.png" width="2200" height="1058" loading="lazy" alt="Overview of DiffTau: the forward simulation locates the four event times, and the backward pass applies one saltation matrix per event and returns gradients for the actor and the critic"></a>
+      <figcaption>Overview. The backward pass starts at the state gradient of the critic and returns both the policy gradient for the actor and the state gradients that serve as targets for the critic.</figcaption></figure>
+
+    <h2 class="next">A critic can be right in value and wrong in slope</h2>
+    <p class="intro">Beyond the training window, the actor climbs the slope of the critic. A critic fitted only to values may bend between them, so its slope can point the wrong way. DiffTau also fits the slope, which the backward pass already provides. On HalfCheetah, with the policy held fixed, this makes the slope more accurate for all 16 random seeds. Its cosine to the slope of simulated returns rises from 0.33 to 0.41.</p>
+    <div class="panel" id="critic">
+      <div class="pair even">
+        <figure><h3>Fitted to values only</h3><svg id="cv" role="img" aria-label="Critic fitted to values only, with its slope at the chosen state"></svg></figure>
+        <figure><h3>Fitted to values and slopes, as in DiffTau</h3><svg id="cg" role="img" aria-label="Critic fitted to values and slopes, with its slope at the chosen state"></svg></figure>
+      </div>
+      <div class="slide"><label for="xh">Move the state</label><input id="xh" type="range" min="2" max="7" step="0.01" value="6.77"></div>
+      <div class="read" aria-live="polite"><p><b>Slope of the true return</b><strong id="s0"></strong><span>a higher state gives a higher return</span></p><p><b>Critic fitted to values only</b><strong id="s1"></strong><span id="s1s"></span></p><p><b>Critic of DiffTau</b><strong id="s2"></strong><span id="s2s"></span></p></div>
+      <p class="note">A one-dimensional example. Both critics are the same network, fitted to the same twelve values, which carry errors of about 2%.</p>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="results">
+  <div class="wrap">
+    <h2>The gradient is exact once every event counts</h2>
+    <p class="intro">Each bar groups about a thousand simulated windows of HalfCheetah by the error of a directional derivative of the training objective against finite differences, with static friction 20% above kinetic friction. An error above 100% means that the derivative has the wrong sign.</p>
+    <div class="panel" id="err">
+      <p class="key">Error of the derivative <span class="k0">up to 1%</span><span class="k1">1&ndash;10%</span><span class="k2">10&ndash;100%</span><span class="k3">wrong sign</span></p>
+      <div id="bars"></div>
+      <p class="say">Force also jumps at <span class="nb">stick-to-slip</span> here. Differentiating only touchdown and <span class="nb">slip-to-stick</span> still leaves an error above 1% in 85% of the windows.</p>
+    </div>
+
+    <h2 class="next">Averaging over a batch does not restore the direction</h2>
+    <p class="intro">Each needle is the gradient of one training batch, measured against the exact gradient of the same samples, which points up. With all event times held fixed, the needles fan out as training proceeds, and after one million samples about one in five points backward. Differentiating touchdown narrows the fan, and differentiating every event closes it.</p>
+    <div class="panel" id="compass">
+      <p class="over">Event times differentiated</p>
+      <div class="trio">
+        <figure><h3>None, as in SHAC</h3><svg id="n0" role="img" aria-label="Directions of 128 batch gradients without event times"></svg><p><strong id="b0"></strong> <span>point backward</span></p></figure>
+        <figure><h3>Touchdown</h3><svg id="n1" role="img" aria-label="Directions of 128 batch gradients with touchdown times"></svg><p><strong id="b1"></strong> <span>point backward</span></p></figure>
+        <figure><h3>All events, DiffTau</h3><svg id="n2" role="img" aria-label="With all event times, every needle points up"></svg><p><strong id="b2">0%</strong> <span>exact by definition</span></p></figure>
+      </div>
+      <div class="slide"><label for="tr">Training <output id="trv" for="tr"></output></label><input id="tr" type="range" min="0" max="7" step="1" value="7"></div>
+      <p class="note">128 batches from 16 random seeds at each stage of training on HalfCheetah. All three fans use the policies of DiffTau and the same samples. The angle is the one between the two gradients in the space of all policy parameters, and its side is arbitrary.</p>
+    </div>
+
+    <h2 class="next">Exact gradients learn faster and reach a higher return</h2>
+    <p class="intro">Every method is tuned separately and trained on HalfCheetah with 16 random seeds. DiffTau reaches the final return of PPO with 12 times fewer samples than PPO and in 35% of its training time.</p>
+    <div class="panel" id="learn">
+      <div class="pair even">
+        <figure><h3>Return over samples</h3><svg id="curves0" class="curves" role="img" aria-label="Learning curves of DiffTau, SAC, PPO, and SHAC over samples"></svg></figure>
+        <figure><h3>Return over training time</h3><svg id="curves1" class="curves" role="img" aria-label="Learning curves of DiffTau, SAC, PPO, and SHAC over training time"></svg></figure>
+      </div>
+      <p class="note">Interquartile mean over 16 seeds, with 95% bootstrap intervals. Training time on four CPU cores.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Method</th><th>Final return [95% interval]</th><th>Samples to the final return of PPO</th><th>Samples to the final return of SAC</th><th>Time for one million samples</th></tr></thead>
+        <tbody>
+          <tr class="us"><th>DiffTau</th><td>8114 [8093, 8118]</td><td>82,000</td><td>279,000</td><td>93 min</td></tr>
+          <tr><th>SAC</th><td>7478 [7237, 7688]</td><td>159,000</td><td>1,000,000</td><td>82 min</td></tr>
+          <tr><th>PPO</th><td>6283 [6053, 6547]</td><td>1,000,000</td><td>not reached</td><td>38 min</td></tr>
+          <tr><th>SHAC</th><td>5504 [4906, 6135]</td><td>not reached</td><td>not reached</td><td>75 min</td></tr>
+        </tbody></table></div>
+    </div>
+
+    <h2 class="next">Both parts of DiffTau help learning</h2>
+    <p class="intro">With the critic also fitted to gradients, the final return rises from 5902 without event times to 7852 with touchdown alone and 8114 with all events. In training, the two friction coefficients are equal, so <span class="nb">slip-to-stick</span> is the only other event at which the force jumps, and its time accounts for almost all of the gradient error that remains with touchdown alone. The gradient targets of the critic come from the same backward pass. They reduce the samples needed to reach the final return of PPO from 342,000 to 82,000.</p>
+    <div class="panel" id="abl">
+      <div class="pair even">
+        <figure><h3>Which event times are differentiated</h3><svg id="ablation" role="img" aria-label="Final return for three choices of differentiated event times and two choices of critic targets"></svg></figure>
+        <figure><h3>What the critic is fitted to</h3><svg id="effect" class="curves" role="img" aria-label="Learning curves of DiffTau with and without gradient targets for the critic. With them, DiffTau reaches the final return of PPO with 4.2 times fewer samples"></svg></figure>
+      </div>
+      <p class="note">Interquartile mean over 16 seeds with 95% bootstrap intervals. The dots show the final return after one million samples of six variants that share the configuration of DiffTau. In both learning curves, the actor differentiates all event times.</p></div>
+  </div>
+</section>
+
+<section class="dark" id="video">
+  <div class="wrap">
+    <h2>The full story in slow motion</h2>
+    <p class="intro">One footstep of the trained robot, about 1,800 times slower, with narration. Chinese subtitles are available in the player.</p>
+    <div class="player"><video controls playsinline preload="none" poster="assets/video/full.jpg" width="1920" height="1080" aria-label="Narrated video of DiffTau, 4 minutes"><source src="assets/video/full.mp4" type="video/mp4"><track kind="subtitles" srclang="zh" label="中文" src="assets/video/full.zh.vtt"></video><button type="button" class="play" hidden><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 2.2v15.6L17.5 10z" fill="currentColor"/></svg>Play, 4:00</button></div>
+  </div>
+</section>
+
+<section id="cite">
+  <div class="wrap">
+    <h2>Citation</h2>
+    <div class="bib"><button type="button" id="copy">Copy</button><pre id="bibtex">@misc{zhang2026difftau,
+  title  = {DiffTau: Gradients Through Hard-Contact Events via
+            Saltation Matrices for Both Actor and Critic},
+  author = {Zhang, Xiaoyong and Liu, Xiyan and Mao, Guoyong},
+  year   = {2026}
+}</pre></div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap"><a class="zju" href="https://www.zju.edu.cn/english/"><img src="assets/img/zju.png" width="194" height="52" alt="Zhejiang University"></a><div><p>DiffTau, Zhejiang University, 2026.</p><p>All motions, forces, and gradients of the robot on this page come from simulations of the trained policies.</p></div></div></footer>
+<script src="assets/data.js"></script>
+<script src="assets/site.js"></script>
+</body>
+</html>
